@@ -54,7 +54,7 @@ final class AccountViewModel: AccountViewModelInput, AccountViewModelOutput {
             guard let self = self else { return }
             self.authRepository.reloadAccount()
 
-            self.tweetsRepository.refreshTimeline(scrollingToTop: true) {
+            self.tweetsRepository.refreshTimeline(requestedBy: .accountChange, scrollingToTop: true) {
                 loadingStatusRepository.loadingStatusChangedTo.onNext(false)
             }
         }

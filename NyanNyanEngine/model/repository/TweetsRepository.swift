@@ -15,8 +15,12 @@ protocol BaseTweetsRepository: AnyObject {
     var postedStatus: Observable<String?> { get }
     var listScrollUpExecuted: Observable<Bool>{ get }
     //終わったことを知らせる手段を受け取るのは、止めるべき部品を知っているのが
-    //画面の側で、model層が画面部品の型を知る理由がないため
-    func refreshTimeline(scrollingToTop: Bool, notifying notifyFinished: @escaping (() -> Void))
+    //画面の側で、model層が画面部品の型を知る理由がないため。
+    //求めた側を受け取るのは、待たせてよい長さが、何をきっかけに求められたかで
+    //変わるため。手元の一覧が古くなったことが分かっているきっかけでは待たせない
+    func refreshTimeline(requestedBy requester: NyanNyanTimelinePolicy.Requester,
+                         scrollingToTop: Bool,
+                         notifying notifyFinished: @escaping (() -> Void))
     func toggleNekogo(at indexPath: IndexPath)
     func post(nekogo: String)
 }
@@ -28,16 +32,20 @@ class TweetsRepository: BaseTweetsRepository {
     private let userDefaultsConnector: BaseUserDefaultsConnector
     private let xAuthClient: BaseXAuthClient
     private let authRepository: BaseAuthRepository
-
-    //何件取るかをここに置いているのは、読み取りが取得したツイート1件ごとに
-    //課金されるため、支払い額を決める値が1か所から読めるようにするため。
-    //Firestoreから配れるようにするのは従量課金の安全装置を入れるときで、
-    //それまではアプリの更新なしに絞れない
-    private let timelineCount = 10
+    private let firebaseClient: BaseFirebaseClient
+    //長さを外から渡せるようにしているのは、時間切れで既定値へ進む道を
+    //テストが数十ミリ秒で通れるようにするため
+    private let policyReadTimeout: RxTimeInterval
 
     private let _statuses: BehaviorRelay<[NyanNyan]?>
+    //取得中かを最後に取れた時刻と別に持つのは、起動後の1回目には間隔を
+    //当てない扱いのため、時刻だけでは起動直後の連打を見分けられないため
+    private let _isFetching: BehaviorRelay<Bool>
+    //起動後に取りに行ったかを端末へ残さないのは、残すと起動を跨いで
+    //「もう取った」ことになり、開き直した利用者が空の画面を見るため
+    private let _hasFetchedSinceLaunch: BehaviorRelay<Bool>
     private let _listScrollUpExecuted: PublishRelay<Bool>
-    private let _refreshRequested: PublishRelay<(() -> Void)>
+    private let _refreshRequested: PublishRelay<(NyanNyanTimelinePolicy.Requester, Bool, () -> Void)>
     private let _postRequested: PublishRelay<String>
 
     let nyanNyanStatuses: Observable<[NyanNyan]?>
@@ -47,14 +55,21 @@ class TweetsRepository: BaseTweetsRepository {
     //private init にしていないのは、テストが XAuthClient と AuthRepository を差し替えるため
     init(userDefaultsConnector: BaseUserDefaultsConnector = UserDefaultsConnector.shared,
          xAuthClient: BaseXAuthClient = XAuthClient.shared,
-         authRepository: BaseAuthRepository = AuthRepository.shared) {
+         authRepository: BaseAuthRepository = AuthRepository.shared,
+         firebaseClient: BaseFirebaseClient = FirebaseClient.shared,
+         policyReadTimeout: RxTimeInterval = .seconds(10)) {
         self.userDefaultsConnector = userDefaultsConnector
         self.xAuthClient = xAuthClient
         self.authRepository = authRepository
+        self.firebaseClient = firebaseClient
+        self.policyReadTimeout = policyReadTimeout
 
         let _statuses = BehaviorRelay<[NyanNyan]?>(value: nil)
         self._statuses = _statuses
         self.nyanNyanStatuses = _statuses.asObservable()
+
+        self._isFetching = BehaviorRelay<Bool>(value: false)
+        self._hasFetchedSinceLaunch = BehaviorRelay<Bool>(value: false)
 
         let _postedStatus = PublishRelay<String?>()
         self.postedStatus = _postedStatus.asObservable()
@@ -66,25 +81,33 @@ class TweetsRepository: BaseTweetsRepository {
         //要求をいったんRelayへ預けてから購読を1本だけ張るのは、要求のたびに
         //購読を作ると、このクラスがシングルトンでDisposeBagが解放されないため、
         //完了した購読が起動中ずっと積み上がるため
-        let _refreshRequested = PublishRelay<(() -> Void)>()
+        let _refreshRequested = PublishRelay<(NyanNyanTimelinePolicy.Requester, Bool, () -> Void)>()
         self._refreshRequested = _refreshRequested
         let _postRequested = PublishRelay<String>()
         self._postRequested = _postRequested
 
         _refreshRequested
-            .flatMap { [weak self] notifyFinished -> Observable<[NyanNyan]?> in
+            .flatMap { [weak self] requester, scrollingToTop, notifyFinished -> Observable<([NyanNyan]?, Bool)> in
                 //取得を始められないときにも知らせるのは、知らせないままだと
                 //画面が終わりを待ち続け、インジケータが回ったままになるため
                 guard let self = self else {
                     notifyFinished()
-                    return Observable<[NyanNyan]?>.empty()
+                    return Observable<([NyanNyan]?, Bool)>.empty()
                 }
-                return self.getHomeTimeLine()
+                return self.getHomeTimeLine(requestedBy: requester)
                     .do(onNext: { _ in notifyFinished() })
+                    .map { ($0, scrollingToTop) }
             }
+            //一覧が入れ替わった回だけ先頭へ戻すのは、中身が変わっていないのに
+            //戻すと、見ていた位置だけを失うため。入れ替えの条件と同じ式で
+            //見ているのは、片方だけ直すと一覧と位置がずれるため
+            .do(onNext: { fetchedStatuses, scrollingToTop in
+                guard scrollingToTop, !(fetchedStatuses ?? []).isEmpty else { return }
+                _listScrollUpExecuted.accept(true)
+            })
             //読めなかったときに手元の一覧を残すのは、取得できなかったことを
             //空の画面として見せると、ねこさんが居なくなったように見えるため
-            .map { fetchedStatuses -> [NyanNyan] in
+            .map { fetchedStatuses, _ -> [NyanNyan] in
                 guard let fetchedStatuses = fetchedStatuses,
                     !fetchedStatuses.isEmpty else { return _statuses.value ?? [] }
                 return fetchedStatuses
@@ -120,11 +143,10 @@ class TweetsRepository: BaseTweetsRepository {
 
     //先頭へ戻すかを引数で受け取るのは、取り直す中身がどちらも同じで、
     //違うのが取り終えたあとの見せ方だけのため
-    func refreshTimeline(scrollingToTop: Bool, notifying notifyFinished: @escaping (() -> Void)) {
-        if scrollingToTop {
-            self._listScrollUpExecuted.accept(true)
-        }
-        self._refreshRequested.accept(notifyFinished)
+    func refreshTimeline(requestedBy requester: NyanNyanTimelinePolicy.Requester,
+                         scrollingToTop: Bool,
+                         notifying notifyFinished: @escaping (() -> Void)) {
+        self._refreshRequested.accept((requester, scrollingToTop, notifyFinished))
     }
 
     func toggleNekogo(at indexPath: IndexPath) {
@@ -139,17 +161,76 @@ class TweetsRepository: BaseTweetsRepository {
 
     //自分のIDが要るのは、v2のホームタイムラインが「誰の」タイムラインかを
     //URLで名指しするため。手元に無いのは未ログインのときなので、
-    //Xへ問い合わせず、にゃんにゃ先生に出てきてもらう
-    private func getHomeTimeLine() -> Observable<[NyanNyan]?> {
-        guard let userId = self.userDefaultsConnector.getString(withKey: "user_id"),
-            let urlRequest = V2ApiRequestFactory.shared
-                .createHomeTimelineRequest(userId: userId,
-                                           maxResults: self.timelineCount) else {
-                                            return Observable<[NyanNyan]?>.just(DefaultNekosan().nyanNyanStatuses)}
+    //Xへ問い合わせず、にゃんにゃ先生に出てきてもらう。
+    //決まりごとを先に読むのは、取りに行くかどうかの判断より後に読むと、
+    //止めるはずの1回目が既に飛んだ後になるため
+    private func getHomeTimeLine(requestedBy requester: NyanNyanTimelinePolicy.Requester) -> Observable<[NyanNyan]?> {
+        guard let userId = self.userDefaultsConnector.getString(withKey: "user_id") else {
+            return Observable<[NyanNyan]?>.just(DefaultNekosan().nyanNyanStatuses)
+        }
+        //取得中かを決まりごとを読む前に見るのは、読んでも使い道が無く、
+        //連打のぶんだけ空振りの問い合わせが増えるため
+        guard !self._isFetching.value else { return Observable<[NyanNyan]?>.just(nil) }
 
-        return self.xAuthClient
-            .executeAuthorizedRequest(urlRequest: urlRequest)
-            .map { $0.toNyanNyan() }
+        return self.readTimelinePolicy()
+            .flatMap { [weak self] policy -> Observable<[NyanNyan]?> in
+                //取りに行かないときにnilを流すのは、手元の一覧をそのまま残すため。
+                //空の配列を流すと、ねこさんが1匹も居ない画面になる
+                guard let self = self,
+                    policy.allowsFetch(requestedBy: requester,
+                                       lastFetchedAt: self.readLastFetchedAt(),
+                                       asOf: Date(),
+                                       hasFetchedSinceLaunch: self._hasFetchedSinceLaunch.value),
+                    let urlRequest = V2ApiRequestFactory.shared
+                        .createHomeTimelineRequest(userId: userId,
+                                                   maxResults: policy.tweetCount) else {
+                                                    return Observable<[NyanNyan]?>.just(nil)
+                }
+
+                self._isFetching.accept(true)
+                //読めたかではなく要求を出したことで立てるのは、読めない応答が
+                //続く利用者が、間隔を素通りして何度でも取りに行けてしまうため
+                self._hasFetchedSinceLaunch.accept(true)
+
+                return self.xAuthClient
+                    .executeAuthorizedRequest(urlRequest: urlRequest)
+                    //取れたときだけ時刻を残すのは、読めなかった回で間隔を始めると、
+                    //一覧が古いまま次の取得まで待たされるため
+                    .do(onNext: { [weak self] result in
+                        self?._isFetching.accept(false)
+                        guard case .success = result else { return }
+                        self?.saveLastFetchedAt(Date())
+                    })
+                    .map { $0.toNyanNyan() }
+            }
+    }
+
+    private func readTimelinePolicy() -> Observable<NyanNyanTimelinePolicy> {
+        return self.firebaseClient
+            .readDatabase(dbName: "config",
+                          key: "timeline_policy",
+                          completionHandler: { _, _ in })
+            //1件で打ち切るのは、読み出しの購読が自分では畳まれず、
+            //シングルトンのDisposeBagへ起動中ずっと積み上がるため
+            .take(1)
+            //時間切れで既定値へ進むのは、方針が返らないと取得の判断にも
+            //入れず、終わりを知らせられないままインジケータが回り続けるため
+            .timeout(self.policyReadTimeout, scheduler: MainScheduler.instance)
+            .catchAndReturn(nil)
+            .map { NyanNyanTimelinePolicy(firestoreConfigRecord: $0) }
+    }
+
+    private func readLastFetchedAt() -> Date? {
+        return self.userDefaultsConnector.getString(withKey: "timeline_fetched_at")
+            .flatMap { TimeInterval($0) }
+            .map { Date(timeIntervalSince1970: $0) }
+    }
+
+    //端末へ残すのは、起動を跨いで引き継がれないと、開き直しただけで
+    //間隔の起点が消えるため
+    private func saveLastFetchedAt(_ fetchedAt: Date) {
+        self.userDefaultsConnector.registerString(key: "timeline_fetched_at",
+                                                  value: String(fetchedAt.timeIntervalSince1970))
     }
 
     //投稿できたかをHTTPの成否だけで決め、採点する本文を別に決めているのは、

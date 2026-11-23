@@ -64,7 +64,7 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
             //消灯をこの画面に持たせないのは、投稿が成功すると画面が閉じ、
             //取得が終わる前に解放されるため。取りこぼすと共有のインジケータが
             //回ったままになる
-            tweetsRepository.refreshTimeline(scrollingToTop: true) {
+            tweetsRepository.refreshTimeline(requestedBy: .ownPost, scrollingToTop: true) {
                 loadingStatusRepository.loadingStatusChangedTo.onNext(false)
             }
         }
