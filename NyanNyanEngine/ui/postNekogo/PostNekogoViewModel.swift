@@ -12,7 +12,7 @@ import RxRelay
 
 protocol PostNekogoViewModelInput: AnyObject {
     func changeOriginalText(to originalText: String?)
-    func post(nekogo: String?)
+    func post()
 }
 
 protocol PostNekogoViewModelOutput: AnyObject {
@@ -82,11 +82,11 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
     //2度目をここで落とすのは、ボタンの見た目は画面が決めることで、
     //支払いが2回ぶんになるかどうかを画面の実装に委ねられないため。
     //押せる状態へ戻す処理を置いていないのは、応答が届くと画面が閉じるため
-    func post(nekogo: String?) {
-        guard let nekogo = nekogo, !self._isPosting.value else { return }
+    func post() {
+        guard let originalText = self._originalText.value, !self._isPosting.value else { return }
         self._isPosting.accept(true)
         self.loadingStatusRepository.loadingStatusChangedTo.onNext(true)
-        self.tweetsRepository.post(nekogo: nekogo)
+        self.tweetsRepository.post(nekogo: Nekosan().createNekogo(sourceStr: originalText))
     }
 }
 

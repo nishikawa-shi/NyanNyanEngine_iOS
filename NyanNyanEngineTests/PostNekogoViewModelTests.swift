@@ -30,10 +30,11 @@ class PostNekogoViewModelTests: XCTestCase {
     func testAsksForOnlyOnePostWhenTappedTwice() {
         viewModel.changeOriginalText(to: "にゃーん🐾")
 
-        viewModel.post(nekogo: "にゃーん🐾")
-        viewModel.post(nekogo: "にゃーん🐾")
+        viewModel.post()
+        viewModel.post()
 
-        XCTAssertEqual(tweetsRepository.postedNekogos, ["にゃーん🐾"])
+        XCTAssertEqual(tweetsRepository.postedNekogos,
+                       [Nekosan().createNekogo(sourceStr: "にゃーん🐾")])
     }
 
     //押せる状態と押せない状態を同じテストで見ているのは、押せないことだけを
@@ -45,7 +46,7 @@ class PostNekogoViewModelTests: XCTestCase {
             .disposed(by: disposeBag)
 
         viewModel.changeOriginalText(to: "にゃーん🐾")
-        viewModel.post(nekogo: "にゃーん🐾")
+        viewModel.post()
 
         XCTAssertEqual(allowed, [false, true, false])
     }
@@ -59,7 +60,7 @@ class PostNekogoViewModelTests: XCTestCase {
             .disposed(by: disposeBag)
 
         viewModel.changeOriginalText(to: "にゃーん🐾")
-        viewModel.post(nekogo: "にゃーん🐾")
+        viewModel.post()
         viewModel.changeOriginalText(to: "にゃんにゃん🐾")
 
         XCTAssertFalse(allowed)
