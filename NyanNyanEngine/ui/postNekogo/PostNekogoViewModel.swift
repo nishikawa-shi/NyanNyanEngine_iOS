@@ -24,14 +24,15 @@ protocol PostNekogoViewModelOutput: AnyObject {
 
 final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOutput {
     private let tweetsRepository: BaseTweetsRepository
-    private let authRepository: BaseAuthRepository
     private let loadingStatusRepository: BaseLoadingStatusRepository
     private let disposeBag = DisposeBag()
 
-    private let _nekogoText: BehaviorRelay<String?>
-    private let _allowTweet: BehaviorRelay<Bool>
+    private let _originalText: BehaviorRelay<String?>
+    private let _isPosting: BehaviorRelay<Bool>
 
-    let nekogoText: Observable<String?>
+    var nekogoText: Observable<String?> {
+        return self._originalText.map { $0.map(Nekosan().createNekogo) }
+    }
     let allowTweet: Observable<Bool>
     let postSucceeded: Observable<String?>
     let isLoading: Observable<Bool>
@@ -40,15 +41,17 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
          authRepository: BaseAuthRepository = AuthRepository.shared,
          loadingStatusRepository: BaseLoadingStatusRepository = LoadingStatusRepository.shared) {
         self.tweetsRepository = tweetsRepository
-        self.authRepository = authRepository
         self.loadingStatusRepository = loadingStatusRepository
         
-        let _nekogoText = BehaviorRelay<String?>(value: nil)
-        self._nekogoText = _nekogoText
-        self.nekogoText = _nekogoText.asObservable()
-        let _allowTweet = BehaviorRelay<Bool>(value: false)
-        self._allowTweet = _allowTweet
-        self.allowTweet = _allowTweet.asObservable()
+        let _originalText = BehaviorRelay<String?>(value: nil)
+        self._originalText = _originalText
+        let _isPosting = BehaviorRelay<Bool>(value: false)
+        self._isPosting = _isPosting
+        self.allowTweet = Observable.combineLatest(_originalText, _isPosting) { originalText, isPosting in
+            authRepository.getLoggedInStatus()
+                && (originalText?.isPostable ?? false)
+                && !isPosting
+        }
         self.postSucceeded = tweetsRepository.postedStatus
         self.isLoading = loadingStatusRepository.isLoading
         
@@ -73,12 +76,15 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
 
     func changeOriginalText(to originalText: String?) {
         guard let originalText = originalText else { return }
-        self._nekogoText.accept(Nekosan().createNekogo(sourceStr: originalText))
-        self._allowTweet.accept(self.authRepository.getLoggedInStatus() && originalText.isPostable)
+        self._originalText.accept(originalText)
     }
 
+    //2度目をここで落とすのは、ボタンの見た目は画面が決めることで、
+    //支払いが2回ぶんになるかどうかを画面の実装に委ねられないため。
+    //押せる状態へ戻す処理を置いていないのは、応答が届くと画面が閉じるため
     func post(nekogo: String?) {
-        guard let nekogo = nekogo else { return }
+        guard let nekogo = nekogo, !self._isPosting.value else { return }
+        self._isPosting.accept(true)
         self.loadingStatusRepository.loadingStatusChangedTo.onNext(true)
         self.tweetsRepository.post(nekogo: nekogo)
     }
