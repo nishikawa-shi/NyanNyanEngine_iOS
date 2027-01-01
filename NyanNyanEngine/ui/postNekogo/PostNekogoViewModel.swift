@@ -59,7 +59,10 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
         //掴むと画面を閉じたあともこの画面が投稿へ反応し続けるため。反応するたびに
         //タイムラインを取りに行くので、残った画面の数だけ課金される。
         //掴まなくても購読はこのクラスのDisposeBagに入っており、画面と一緒に畳まれる
-        self.tweetsRepository.postedStatus.subscribe { _ in
+        self.tweetsRepository.postedStatus.subscribe(onNext: { postedText in
+            //投稿できなかったときは、一覧へ足す自分の投稿が無い。
+            //取り直しても支払いが増えるだけになる
+            guard postedText != nil else { return }
             loadingStatusRepository
                 .loadingStatusChangedTo
                 .onNext(true)
@@ -70,7 +73,7 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
             tweetsRepository.refreshTimeline(requestedBy: .ownPost, scrollingToTop: true) {
                 loadingStatusRepository.loadingStatusChangedTo.onNext(false)
             }
-        }
+        })
         .disposed(by: self.disposeBag)
     }
 

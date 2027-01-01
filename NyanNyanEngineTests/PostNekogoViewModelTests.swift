@@ -37,6 +37,17 @@ class PostNekogoViewModelTests: XCTestCase {
                        [Nekosan().createNekogo(sourceStr: "にゃーん🐾")])
     }
 
+    //投稿できたときだけ取り直す。失敗したときは一覧へ足す自分の投稿が無く、
+    //取り直しても支払いが増えるだけになる。両方を同じテストで見ているのは、
+    //失敗だけを確かめると、一度も取り直さない作りでも通るため
+    func testRefreshesTimelineOnlyWhenThePostSucceeded() {
+        tweetsRepository.emitPostedStatus(nil)
+        XCTAssertEqual(tweetsRepository.refreshRequestCount, 0)
+
+        tweetsRepository.emitPostedStatus("にゃーん🐾")
+        XCTAssertEqual(tweetsRepository.refreshRequestCount, 1)
+    }
+
     //押せる状態と押せない状態を同じテストで見ているのは、押せないことだけを
     //確かめると、そもそも一度も押せない作りになっていても通るため
     func testShowsTheButtonAsDisabledWhilePosting() {
@@ -95,15 +106,27 @@ class PostNekogoViewModelTests: XCTestCase {
 }
 
 private class StubTweetsRepository: BaseTweetsRepository {
+    private let _postedStatus = PublishRelay<String?>()
     private(set) var postedNekogos: [String] = []
+    private(set) var refreshRequestCount = 0
 
     let nyanNyanStatuses: Observable<[NyanNyan]?> = Observable<[NyanNyan]?>.empty()
-    let postedStatus: Observable<String?> = Observable<String?>.empty()
+    let postedStatus: Observable<String?>
     let listScrollUpExecuted: Observable<Bool> = Observable<Bool>.empty()
+
+    init() {
+        self.postedStatus = _postedStatus.asObservable()
+    }
 
     func refreshTimeline(requestedBy requester: NyanNyanTimelinePolicy.Requester,
                          scrollingToTop: Bool,
-                         notifying notifyFinished: @escaping (() -> Void)) { }
+                         notifying notifyFinished: @escaping (() -> Void)) {
+        refreshRequestCount += 1
+    }
+
+    func emitPostedStatus(_ text: String?) {
+        _postedStatus.accept(text)
+    }
 
     func toggleNekogo(at indexPath: IndexPath) { }
 
