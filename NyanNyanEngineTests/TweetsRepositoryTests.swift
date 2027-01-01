@@ -21,6 +21,10 @@ class TweetsRepositoryTests: XCTestCase {
     private var repository: TweetsRepository!
     private var disposeBag = DisposeBag()
 
+    //ランナーが混み合うとタイマーの発火が遅れ、短い締め切りでは
+    //壊れていないのに落ちるため。届けばその時点で先へ進む
+    private let responseWaitLimit: TimeInterval = 30
+
     //2026-08-30 に実際の POST /2/tweets から受け取った応答
     private let postedTweetJson = """
         {
@@ -509,6 +513,19 @@ class TweetsRepositoryTests: XCTestCase {
         XCTAssertEqual(scrollUpCount, 1)
     }
 
+    //決まりごとの応答を待っている間に届いた2度目も止める。Xへ要求を出してから
+    //取得中とみなす作りでは、2度目が待ち時間のうちに通り抜け、2回ぶんの支払いになる
+    func testSkipsFetchWhileAnotherFetchIsWaitingForThePolicy() {
+        firebaseClient.holdsConfig = true
+        xAuthClient.holdsResponse = true
+
+        repository.refreshTimeline(requestedBy: .app, scrollingToTop: false) { }
+        repository.refreshTimeline(requestedBy: .app, scrollingToTop: false) { }
+        firebaseClient.deliverHeldConfig()
+
+        XCTAssertEqual(xAuthClient.executedRequests.count, 1)
+    }
+
     //取得中は決まりごとを読んでも使い道が無く、連打のぶんだけ空振りの
     //問い合わせが増える
     func testDoesNotReadPolicyWhileAnotherFetchIsWaitingForX() {
@@ -568,7 +585,7 @@ class TweetsRepositoryTests: XCTestCase {
 
         repository.refreshTimeline(requestedBy: .app, scrollingToTop: false) { finished.fulfill() }
 
-        wait(for: [finished], timeout: 1.0)
+        wait(for: [finished], timeout: responseWaitLimit)
         XCTAssertEqual(xAuthClient.executedRequests.count, 1)
     }
 
@@ -725,6 +742,7 @@ private class StubFirebaseClient: BaseFirebaseClient {
     //返さないままにできるようにしているのは、方針を待ち続ける経路が
     //実際に時間切れへ落ちることを確かめるため
     var holdsConfig = false
+    private var heldObservers: [AnyObserver<[String: Any]?>] = []
     private(set) var readKeys: [String] = []
 
     func authAnonymously() -> Observable<String> {
@@ -740,8 +758,17 @@ private class StubFirebaseClient: BaseFirebaseClient {
                       key: String,
                       completionHandler: @escaping ((DocumentSnapshot?, Error?) -> Void)) -> Observable<[String: Any]?> {
         readKeys.append(key)
-        guard !holdsConfig else { return Observable<[String: Any]?>.never() }
-        return Observable<[String: Any]?>.just(configRecord)
+        guard holdsConfig else { return Observable<[String: Any]?>.just(configRecord) }
+        return Observable<[String: Any]?>.create { [weak self] observer in
+            self?.heldObservers.append(observer)
+            return Disposables.create()
+        }
+    }
+
+    func deliverHeldConfig() {
+        let observers = heldObservers
+        heldObservers = []
+        observers.forEach { $0.onNext(configRecord) }
     }
 }
 

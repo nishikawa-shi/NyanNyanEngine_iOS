@@ -171,6 +171,9 @@ class TweetsRepository: BaseTweetsRepository {
         //取得中かを決まりごとを読む前に見るのは、読んでも使い道が無く、
         //連打のぶんだけ空振りの問い合わせが増えるため
         guard !self._isFetching.value else { return Observable<[NyanNyan]?>.just(nil) }
+        //Xへ要求を出すときではなくここで立てるのは、決まりごとの応答を待つ間に
+        //届いた2度目が通り抜け、2回ぶんの支払いになるため
+        self._isFetching.accept(true)
 
         return self.readTimelinePolicy()
             .flatMap { [weak self] policy -> Observable<[NyanNyan]?> in
@@ -187,7 +190,6 @@ class TweetsRepository: BaseTweetsRepository {
                                                     return Observable<[NyanNyan]?>.just(nil)
                 }
 
-                self._isFetching.accept(true)
                 //読めたかではなく要求を出したことで立てるのは、読めない応答が
                 //続く利用者が、間隔を素通りして何度でも取りに行けてしまうため
                 self._hasFetchedSinceLaunch.accept(true)
@@ -197,12 +199,14 @@ class TweetsRepository: BaseTweetsRepository {
                     //取れたときだけ時刻を残すのは、読めなかった回で間隔を始めると、
                     //一覧が古いまま次の取得まで待たされるため
                     .do(onNext: { [weak self] result in
-                        self?._isFetching.accept(false)
                         guard case .success = result else { return }
                         self?.saveLastFetchedAt(Date())
                     })
                     .map { $0.toNyanNyan() }
             }
+            //取りに行かなかったときもここを通る。分岐ごとに下ろすと、
+            //1か所でも漏れた時点で、起動し直すまで取得が止まるため
+            .do(onNext: { [weak self] _ in self?._isFetching.accept(false) })
     }
 
     private func readTimelinePolicy() -> Observable<NyanNyanTimelinePolicy> {
