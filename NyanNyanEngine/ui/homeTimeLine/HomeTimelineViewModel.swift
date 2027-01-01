@@ -63,12 +63,18 @@ final class HomeTimelineViewModel: HomeTimelineViewModelInput, HomeTimelineViewM
     func beginAuthorization(presenter: AuthorizationSheetPresenter) {
         self.authRepository.beginAuthorization(presenter: presenter) { [weak self] in
             //ログイン直後の更新をボタン更新と同じ経路へ載せるのは、アカウントと
-            //タイムラインの取り直し、ローディングの解除が既に揃っているため
-            self?.refresh()
+            //タイムラインの取り直し、ローディングの解除が既に揃っているため。
+            //求めた側だけ分けているのは、手元に並んでいるのがログインする前の
+            //一覧で、間隔を当てると本人ではない一覧を見せたまま待たせるため
+            self?.refresh(requestedBy: .accountChange)
         }
     }
 
     func refresh() {
+        self.refresh(requestedBy: .app)
+    }
+
+    private func refresh(requestedBy requester: NyanNyanTimelinePolicy.Requester) {
         self.loadingStatusRepository
             .loadingStatusChangedTo
             .onNext(true)
@@ -78,14 +84,16 @@ final class HomeTimelineViewModel: HomeTimelineViewModelInput, HomeTimelineViewM
         //消灯の知らせを先に取り出してから渡すのは、取得が終わる前にこの画面が
         //解放されると取りこぼし、共有のインジケータが回ったままになるため
         let loadingStatusRepository = self.loadingStatusRepository
-        self.tweetsRepository.refreshTimeline(scrollingToTop: true) {
+        self.tweetsRepository.refreshTimeline(requestedBy: requester, scrollingToTop: true) {
             loadingStatusRepository.loadingStatusChangedTo.onNext(false)
         }
     }
 
     func refreshByPull(notifying notifyFinished: @escaping (() -> Void)) {
         self.authRepository.reloadAccount()
-        self.tweetsRepository.refreshTimeline(scrollingToTop: false, notifying: notifyFinished)
+        self.tweetsRepository.refreshTimeline(requestedBy: .user,
+                                              scrollingToTop: false,
+                                              notifying: notifyFinished)
     }
 
     func toggleNekogo(at indexPath: IndexPath) {

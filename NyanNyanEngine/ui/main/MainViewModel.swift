@@ -27,6 +27,9 @@ final class MainViewModel: MainViewModelInput, MainViewModelOutput {
         self.loadingStatusRepository = loadingStatusRepository
     }
 
+    //タブを選び直したことをアプリ側の取り直しとして扱うのは、他のタブから
+    //戻ったときにも発火し、「更新して」という意思表示とは言い切れないため。
+    //取りに行かなくても一覧は手元に残っているので、画面が空になることはない
     func refreshTimeline() {
         self.loadingStatusRepository
             .loadingStatusChangedTo
@@ -35,7 +38,7 @@ final class MainViewModel: MainViewModelInput, MainViewModelOutput {
         //消灯の知らせを先に取り出してから渡すのは、渡す先のリポジトリが
         //シングルトンで、自分自身を掴んだまま応答を待ててしまうため
         let loadingStatusRepository = self.loadingStatusRepository
-        self.tweetsRepository.refreshTimeline(scrollingToTop: true) {
+        self.tweetsRepository.refreshTimeline(requestedBy: .app, scrollingToTop: true) {
             loadingStatusRepository.loadingStatusChangedTo.onNext(false)
         }
     }

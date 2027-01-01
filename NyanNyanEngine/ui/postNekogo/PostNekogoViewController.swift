@@ -49,8 +49,7 @@ class PostNekogoViewController: UIViewController {
             .disposed(by: disposeBag)
         
         tweetButton.rx.tap
-            .compactMap { [weak self] in self?.nekogoText.text }
-            .subscribe(onNext: { [weak self] in self?.input.post(nekogo: $0) })
+            .subscribe(onNext: { [weak self] in self?.input.post() })
             .disposed(by: disposeBag)
         
         output.nekogoText

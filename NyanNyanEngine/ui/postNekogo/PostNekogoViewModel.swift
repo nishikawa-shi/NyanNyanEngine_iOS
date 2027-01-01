@@ -12,7 +12,7 @@ import RxRelay
 
 protocol PostNekogoViewModelInput: AnyObject {
     func changeOriginalText(to originalText: String?)
-    func post(nekogo: String?)
+    func post()
 }
 
 protocol PostNekogoViewModelOutput: AnyObject {
@@ -24,14 +24,15 @@ protocol PostNekogoViewModelOutput: AnyObject {
 
 final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOutput {
     private let tweetsRepository: BaseTweetsRepository
-    private let authRepository: BaseAuthRepository
     private let loadingStatusRepository: BaseLoadingStatusRepository
     private let disposeBag = DisposeBag()
 
-    private let _nekogoText: BehaviorRelay<String?>
-    private let _allowTweet: BehaviorRelay<Bool>
+    private let _originalText: BehaviorRelay<String?>
+    private let _isPosting: BehaviorRelay<Bool>
 
-    let nekogoText: Observable<String?>
+    var nekogoText: Observable<String?> {
+        return self._originalText.map { $0.map(Nekosan().createNekogo) }
+    }
     let allowTweet: Observable<Bool>
     let postSucceeded: Observable<String?>
     let isLoading: Observable<Bool>
@@ -40,15 +41,17 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
          authRepository: BaseAuthRepository = AuthRepository.shared,
          loadingStatusRepository: BaseLoadingStatusRepository = LoadingStatusRepository.shared) {
         self.tweetsRepository = tweetsRepository
-        self.authRepository = authRepository
         self.loadingStatusRepository = loadingStatusRepository
         
-        let _nekogoText = BehaviorRelay<String?>(value: nil)
-        self._nekogoText = _nekogoText
-        self.nekogoText = _nekogoText.asObservable()
-        let _allowTweet = BehaviorRelay<Bool>(value: false)
-        self._allowTweet = _allowTweet
-        self.allowTweet = _allowTweet.asObservable()
+        let _originalText = BehaviorRelay<String?>(value: nil)
+        self._originalText = _originalText
+        let _isPosting = BehaviorRelay<Bool>(value: false)
+        self._isPosting = _isPosting
+        self.allowTweet = Observable.combineLatest(_originalText, _isPosting) { originalText, isPosting in
+            authRepository.getLoggedInStatus()
+                && (originalText?.isPostable ?? false)
+                && !isPosting
+        }
         self.postSucceeded = tweetsRepository.postedStatus
         self.isLoading = loadingStatusRepository.isLoading
         
@@ -56,7 +59,10 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
         //掴むと画面を閉じたあともこの画面が投稿へ反応し続けるため。反応するたびに
         //タイムラインを取りに行くので、残った画面の数だけ課金される。
         //掴まなくても購読はこのクラスのDisposeBagに入っており、画面と一緒に畳まれる
-        self.tweetsRepository.postedStatus.subscribe { _ in
+        self.tweetsRepository.postedStatus.subscribe(onNext: { postedText in
+            //投稿できなかったときは、一覧へ足す自分の投稿が無い。
+            //取り直しても支払いが増えるだけになる
+            guard postedText != nil else { return }
             loadingStatusRepository
                 .loadingStatusChangedTo
                 .onNext(true)
@@ -64,23 +70,26 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
             //消灯をこの画面に持たせないのは、投稿が成功すると画面が閉じ、
             //取得が終わる前に解放されるため。取りこぼすと共有のインジケータが
             //回ったままになる
-            tweetsRepository.refreshTimeline(scrollingToTop: true) {
+            tweetsRepository.refreshTimeline(requestedBy: .ownPost, scrollingToTop: true) {
                 loadingStatusRepository.loadingStatusChangedTo.onNext(false)
             }
-        }
+        })
         .disposed(by: self.disposeBag)
     }
 
     func changeOriginalText(to originalText: String?) {
         guard let originalText = originalText else { return }
-        self._nekogoText.accept(Nekosan().createNekogo(sourceStr: originalText))
-        self._allowTweet.accept(self.authRepository.getLoggedInStatus() && originalText.isPostable)
+        self._originalText.accept(originalText)
     }
 
-    func post(nekogo: String?) {
-        guard let nekogo = nekogo else { return }
+    //2度目をここで落とすのは、ボタンの見た目は画面が決めることで、
+    //支払いが2回ぶんになるかどうかを画面の実装に委ねられないため。
+    //押せる状態へ戻す処理を置いていないのは、応答が届くと画面が閉じるため
+    func post() {
+        guard let originalText = self._originalText.value, !self._isPosting.value else { return }
+        self._isPosting.accept(true)
         self.loadingStatusRepository.loadingStatusChangedTo.onNext(true)
-        self.tweetsRepository.post(nekogo: nekogo)
+        self.tweetsRepository.post(nekogo: Nekosan().createNekogo(sourceStr: originalText))
     }
 }
 

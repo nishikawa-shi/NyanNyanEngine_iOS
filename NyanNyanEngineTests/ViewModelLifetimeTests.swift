@@ -113,7 +113,9 @@ private class StubTweetsRepository: BaseTweetsRepository {
 
     //その場で呼ばずに溜めるのは、v2へ移すと取得が通信を待つようになり、
     //画面が閉じたあとに終わりが届く順になるため
-    func refreshTimeline(scrollingToTop: Bool, notifying notifyFinished: @escaping (() -> Void)) {
+    func refreshTimeline(requestedBy requester: NyanNyanTimelinePolicy.Requester,
+                         scrollingToTop: Bool,
+                         notifying notifyFinished: @escaping (() -> Void)) {
         refreshRequestCount += 1
         pendingRefreshCompletions.append(notifyFinished)
     }
