@@ -26,7 +26,6 @@
 		67A1B3032A00000200000011 /* AppAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 67A1B3022A00000200000011 /* AppAuth */; };
 		670777FE22B61CE30057B457 /* DataSourceFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670777FD22B61CE30057B457 /* DataSourceFactory.swift */; };
 		670B66FC229ADF09006DFC73 /* GoogleService-Info-Release.plist in Resources */ = {isa = PBXBuildFile; fileRef = 670B66FB229ADF09006DFC73 /* GoogleService-Info-Release.plist */; };
-		670E3979227E4738002318AE /* LoadingStatusRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670E3978227E4738002318AE /* LoadingStatusRepository.swift */; };
 		670E397C227E7179002318AE /* DefaultNekosan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670E397B227E7179002318AE /* DefaultNekosan.swift */; };
 		67A1B2C82A00000100000006 /* KeychainConnector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67A1B2C72A00000100000005 /* KeychainConnector.swift */; };
 		67A1B2CA2A00000100000008 /* KeychainConnectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67A1B2C92A00000100000007 /* KeychainConnectorTests.swift */; };
@@ -132,7 +131,6 @@
 /* Begin PBXFileReference section */
 		670777FD22B61CE30057B457 /* DataSourceFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSourceFactory.swift; sourceTree = "<group>"; };
 		670B66FB229ADF09006DFC73 /* GoogleService-Info-Release.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info-Release.plist"; sourceTree = "<group>"; };
-		670E3978227E4738002318AE /* LoadingStatusRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingStatusRepository.swift; sourceTree = "<group>"; };
 		670E397B227E7179002318AE /* DefaultNekosan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultNekosan.swift; sourceTree = "<group>"; };
 		67A1B2C72A00000100000005 /* KeychainConnector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainConnector.swift; sourceTree = "<group>"; };
 		67A1B2C92A00000100000007 /* KeychainConnectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainConnectorTests.swift; sourceTree = "<group>"; };
@@ -443,7 +441,6 @@
 			children = (
 				6767B0CF22791033008913EA /* TweetsRepository.swift */,
 				67392B0C227AF07900D5E77C /* AuthRepository.swift */,
-				670E3978227E4738002318AE /* LoadingStatusRepository.swift */,
 				6744D363240287F5003FFC0D /* LocalSettingsRepository.swift */,
 			);
 			path = repository;
@@ -794,7 +791,6 @@
 				67D86EE0227FC5DB00965816 /* NyanNyan.swift in Sources */,
 				672FA83E227BE17E00BAB1A7 /* AppDelegateModel.swift in Sources */,
 				674E171023E69B0800EC6FDB /* NyanNyanDegree.swift in Sources */,
-				670E3979227E4738002318AE /* LoadingStatusRepository.swift in Sources */,
 				678B183B232F766A00671444 /* AccountViewModel.swift in Sources */,
 				676ACD1D23385B6E0036F328 /* AccountCell.swift in Sources */,
 				67A1B2C42A00000100000002 /* UIImageView+Nekosan.swift in Sources */,

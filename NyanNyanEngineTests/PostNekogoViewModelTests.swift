@@ -22,8 +22,7 @@ class PostNekogoViewModelTests: XCTestCase {
         tweetsRepository = StubTweetsRepository()
         disposeBag = DisposeBag()
         viewModel = PostNekogoViewModel(tweetsRepository: tweetsRepository,
-                                        authRepository: StubAuthRepository(),
-                                        loadingStatusRepository: StubLoadingStatusRepository())
+                                        authRepository: StubAuthRepository())
     }
 
     //投稿は1回ごとに支払いが決まっているため、連打がそのまま支払い額に乗る
@@ -113,6 +112,8 @@ private class StubTweetsRepository: BaseTweetsRepository {
     let nyanNyanStatuses: Observable<[NyanNyan]?> = Observable<[NyanNyan]?>.empty()
     let postedStatus: Observable<String?>
     let listScrollUpExecuted: Observable<Bool> = Observable<Bool>.empty()
+    let isFetching: Observable<Bool> = Observable<Bool>.just(false)
+    let isPosting: Observable<Bool> = Observable<Bool>.just(false)
 
     init() {
         self.postedStatus = _postedStatus.asObservable()
@@ -140,6 +141,7 @@ private class StubAuthRepository: BaseAuthRepository {
     let currentNyanNyanAccount: Observable<NyanNyanUser> = Observable<NyanNyanUser>.empty()
     var isLoggedIn: Observable<Bool>? = nil
     var logoutSucceeded: Observable<Bool>? = nil
+    let isLoggingOut: Observable<Bool> = Observable<Bool>.just(false)
 
     func reloadAccount() { }
 
@@ -165,9 +167,4 @@ private class StubAuthRepository: BaseAuthRepository {
     func useMultiplierValue(completion: @escaping ((Int) -> Void)) {
         completion(1)
     }
-}
-
-private class StubLoadingStatusRepository: BaseLoadingStatusRepository {
-    let isLoading: Observable<Bool> = Observable<Bool>.empty()
-    let loadingStatusChangedTo: AnyObserver<Bool> = AnyObserver<Bool> { _ in }
 }
