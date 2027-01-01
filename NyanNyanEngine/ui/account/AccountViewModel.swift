@@ -23,7 +23,6 @@ protocol AccountViewModelOutput: AnyObject {
 final class AccountViewModel: AccountViewModelInput, AccountViewModelOutput {
     private let authRepository: BaseAuthRepository
     private let tweetsRepository: BaseTweetsRepository
-    private let loadingStatusRepository: LoadingStatusRepository
     private let disposeBag = DisposeBag()
     
     let currentAccount: Observable<Account>
@@ -32,31 +31,24 @@ final class AccountViewModel: AccountViewModelInput, AccountViewModelOutput {
     let logoutSucceeded: Observable<Bool>?
     
     init(authRepository: BaseAuthRepository = AuthRepository.shared,
-         tweetsRepository: BaseTweetsRepository = TweetsRepository.shared,
-         loadingStatusRepository: LoadingStatusRepository = LoadingStatusRepository.shared){
+         tweetsRepository: BaseTweetsRepository = TweetsRepository.shared){
         self.authRepository = authRepository
         self.tweetsRepository = tweetsRepository
-        self.loadingStatusRepository = loadingStatusRepository
         
         self.currentAccount = authRepository.currentAccount
         self.currentNyanNyanAccount = authRepository.currentNyanNyanAccount
-        self.isLoading = loadingStatusRepository.isLoading
+        self.isLoading = Observable
+            .combineLatest(authRepository.isLoggingOut, tweetsRepository.isFetching) { $0 || $1 }
+            .distinctUntilChanged()
         self.logoutSucceeded = authRepository.logoutSucceeded
     }
 
     func logout() {
-        self.loadingStatusRepository.loadingStatusChangedTo.onNext(true)
-
-        //消灯の知らせを先に取り出してから渡すのは、取得が終わる前に画面を離れると
-        //解放され、取りこぼすと共有のインジケータが回ったままになるため
-        let loadingStatusRepository = self.loadingStatusRepository
         self.authRepository.invalidateAccountInfo() { [weak self] in
             guard let self = self else { return }
             self.authRepository.reloadAccount()
 
-            self.tweetsRepository.refreshTimeline(requestedBy: .accountChange, scrollingToTop: true) {
-                loadingStatusRepository.loadingStatusChangedTo.onNext(false)
-            }
+            self.tweetsRepository.refreshTimeline(requestedBy: .accountChange, scrollingToTop: true) { }
         }
         .subscribe()
         .disposed(by: self.disposeBag)

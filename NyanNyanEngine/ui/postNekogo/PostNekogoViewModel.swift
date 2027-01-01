@@ -24,10 +24,11 @@ protocol PostNekogoViewModelOutput: AnyObject {
 
 final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOutput {
     private let tweetsRepository: BaseTweetsRepository
-    private let loadingStatusRepository: BaseLoadingStatusRepository
     private let disposeBag = DisposeBag()
 
     private let _originalText: BehaviorRelay<String?>
+    //リポジトリのisPostingで済ませないのは、応答が届いた時点で下り、画面が
+    //閉じきるまでの間にもう一度押せて、2回ぶんの支払いになるため
     private let _isPosting: BehaviorRelay<Bool>
 
     var nekogoText: Observable<String?> {
@@ -38,10 +39,8 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
     let isLoading: Observable<Bool>
     
     init(tweetsRepository: BaseTweetsRepository = TweetsRepository.shared,
-         authRepository: BaseAuthRepository = AuthRepository.shared,
-         loadingStatusRepository: BaseLoadingStatusRepository = LoadingStatusRepository.shared) {
+         authRepository: BaseAuthRepository = AuthRepository.shared) {
         self.tweetsRepository = tweetsRepository
-        self.loadingStatusRepository = loadingStatusRepository
         
         let _originalText = BehaviorRelay<String?>(value: nil)
         self._originalText = _originalText
@@ -53,7 +52,7 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
                 && !isPosting
         }
         self.postSucceeded = tweetsRepository.postedStatus
-        self.isLoading = loadingStatusRepository.isLoading
+        self.isLoading = tweetsRepository.isPosting
         
         //selfを掴まないのは、購読を保持するのがシングルトンのリポジトリ側であり、
         //掴むと画面を閉じたあともこの画面が投稿へ反応し続けるため。反応するたびに
@@ -63,16 +62,7 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
             //投稿できなかったときは、一覧へ足す自分の投稿が無い。
             //取り直しても支払いが増えるだけになる
             guard postedText != nil else { return }
-            loadingStatusRepository
-                .loadingStatusChangedTo
-                .onNext(true)
-
-            //消灯をこの画面に持たせないのは、投稿が成功すると画面が閉じ、
-            //取得が終わる前に解放されるため。取りこぼすと共有のインジケータが
-            //回ったままになる
-            tweetsRepository.refreshTimeline(requestedBy: .ownPost, scrollingToTop: true) {
-                loadingStatusRepository.loadingStatusChangedTo.onNext(false)
-            }
+            tweetsRepository.refreshTimeline(requestedBy: .ownPost, scrollingToTop: true) { }
         })
         .disposed(by: self.disposeBag)
     }
@@ -88,7 +78,6 @@ final class PostNekogoViewModel: PostNekogoViewModelInput, PostNekogoViewModelOu
     func post() {
         guard let originalText = self._originalText.value, !self._isPosting.value else { return }
         self._isPosting.accept(true)
-        self.loadingStatusRepository.loadingStatusChangedTo.onNext(true)
         self.tweetsRepository.post(nekogo: Nekosan().createNekogo(sourceStr: originalText))
     }
 }

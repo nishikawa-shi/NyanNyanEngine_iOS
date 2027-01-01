@@ -651,6 +651,88 @@ class TweetsRepositoryTests: XCTestCase {
 
         XCTAssertNil(received)
     }
+
+    //取得中に届いた2度目は、取りに行かずにその場で終わる。その終わりで消すと、
+    //1度目がまだ待っているのに、読み込みが済んだように見える
+    func testKeepsLoadingWhenAskedAgainWhileFetching() {
+        xAuthClient.requestResult = .success(Data(timelineJson.utf8))
+        xAuthClient.holdsResponse = true
+        let viewModel = HomeTimelineViewModel(tweetsRepository: repository,
+                                              authRepository: authRepository)
+        var isLoading = false
+        viewModel.isLoading
+            .subscribe(onNext: { isLoading = $0 })
+            .disposed(by: disposeBag)
+
+        viewModel.refresh()
+        MainViewModel(tweetsRepository: repository).refreshTimeline()
+        XCTAssertTrue(isLoading)
+
+        xAuthClient.deliverHeldResponse()
+        XCTAssertFalse(isLoading)
+    }
+
+    //投稿の終わりで消すと、まだ待っている取得まで済んだように見える
+    func testKeepsLoadingWhenPostFinishesWhileFetching() {
+        xAuthClient.requestResult = .success(Data(timelineJson.utf8))
+        xAuthClient.holdsResponse = true
+        let viewModel = HomeTimelineViewModel(tweetsRepository: repository,
+                                              authRepository: authRepository)
+        var isLoading = false
+        viewModel.isLoading
+            .subscribe(onNext: { isLoading = $0 })
+            .disposed(by: disposeBag)
+
+        viewModel.refresh()
+        xAuthClient.holdsResponse = false
+        repository.post(nekogo: "にゃーん🐾")
+        XCTAssertTrue(isLoading)
+
+        xAuthClient.deliverHeldResponse()
+        XCTAssertFalse(isLoading)
+    }
+
+    //引っ張った側のインジケータが既に回っているため、中央まで回すと2つ出る。
+    //引っ張っていない回も同じテストで見ているのは、一度も回らない作りに
+    //なっていても通るテストにしないため
+    func testShowsNoCenterLoadingOnlyWhilePulling() {
+        xAuthClient.requestResult = .success(Data(timelineJson.utf8))
+        xAuthClient.holdsResponse = true
+        let viewModel = HomeTimelineViewModel(tweetsRepository: repository,
+                                              authRepository: authRepository)
+        var isLoading = false
+        var pullFinished = false
+        viewModel.isLoading
+            .subscribe(onNext: { isLoading = $0 })
+            .disposed(by: disposeBag)
+
+        viewModel.refreshByPull { pullFinished = true }
+        XCTAssertFalse(isLoading)
+        XCTAssertFalse(pullFinished)
+        xAuthClient.deliverHeldResponse()
+        XCTAssertTrue(pullFinished)
+
+        viewModel.refresh()
+        XCTAssertTrue(isLoading)
+    }
+
+    //失敗しても下ろす。下ろさないと、起動し直すまで回ったままになる
+    func testShowsLoadingUntilPostFails() {
+        xAuthClient.requestResult = .failure(.serverError)
+        xAuthClient.holdsResponse = true
+        let viewModel = HomeTimelineViewModel(tweetsRepository: repository,
+                                              authRepository: authRepository)
+        var isLoading = false
+        viewModel.isLoading
+            .subscribe(onNext: { isLoading = $0 })
+            .disposed(by: disposeBag)
+
+        repository.post(nekogo: "にゃーん🐾")
+        XCTAssertTrue(isLoading)
+
+        xAuthClient.deliverHeldResponse()
+        XCTAssertFalse(isLoading)
+    }
 }
 
 private class StubXAuthClient: BaseXAuthClient {
@@ -705,6 +787,7 @@ private class StubAuthRepository: BaseAuthRepository {
     let currentNyanNyanAccount: Observable<NyanNyanUser> = Observable<NyanNyanUser>.empty()
     var isLoggedIn: Observable<Bool>? = nil
     var logoutSucceeded: Observable<Bool>? = nil
+    let isLoggingOut: Observable<Bool> = Observable<Bool>.just(false)
 
     func reloadAccount() { }
 

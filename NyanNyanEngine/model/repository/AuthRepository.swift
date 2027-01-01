@@ -28,6 +28,7 @@ protocol BaseAuthRepository: AnyObject {
     var currentNyanNyanAccount: Observable<NyanNyanUser> { get }
     var isLoggedIn: Observable<Bool>? { get }
     var logoutSucceeded: Observable<Bool>? { get }
+    var isLoggingOut: Observable<Bool> { get }
 
     func reloadAccount()
 }
@@ -51,6 +52,8 @@ class AuthRepository: BaseAuthRepository {
     private let _isLoggedIn: BehaviorRelay<Bool>
     var logoutSucceeded: Observable<Bool>? = nil
     private let _logoutSucceeded: PublishRelay<Bool>
+    let isLoggingOut: Observable<Bool>
+    private let _isLoggingOut: BehaviorRelay<Bool>
 
     //private init にしていないのは、テストが XAuthClient と UserDefaults を差し替えるため
     init(firebaseClient: BaseFirebaseClient = FirebaseClient.shared,
@@ -73,6 +76,9 @@ class AuthRepository: BaseAuthRepository {
 
         self._logoutSucceeded = PublishRelay<Bool>()
         self.logoutSucceeded = _logoutSucceeded.asObservable()
+
+        self._isLoggingOut = BehaviorRelay<Bool>(value: false)
+        self.isLoggingOut = _isLoggingOut.asObservable()
 
         self.discardOAuth1CredentialsIfNeeded()
     }
@@ -109,6 +115,10 @@ class AuthRepository: BaseAuthRepository {
                 self._logoutSucceeded.accept(true) }
             .map (modelUpdateLogic)
             .map { true }
+            //応答が届いたときではなく購読が終わったときに下ろすのは、待っている間に
+            //画面が解放されると応答が届かず、ログアウト中のまま残るため
+            .do(onSubscribe: { [weak self] in self?._isLoggingOut.accept(true) },
+                onDispose: { [weak self] in self?._isLoggingOut.accept(false) })
     }
 
     func authAppUser() {

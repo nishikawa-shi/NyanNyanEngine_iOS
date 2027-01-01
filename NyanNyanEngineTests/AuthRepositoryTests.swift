@@ -189,6 +189,45 @@ class AuthRepositoryTests: XCTestCase {
         XCTAssertTrue(userDefaultsConnector.records.isEmpty)
     }
 
+    func testShowsLoadingUntilLogoutFinishes() {
+        xAuthClient.hasSession = true
+        xAuthClient.holdsRevoke = true
+        let userDefaultsConnector = StubUserDefaultsConnector()
+        let repository = createRepository(userDefaultsConnector: userDefaultsConnector)
+        let viewModel = createAccountViewModel(authRepository: repository,
+                                               userDefaultsConnector: userDefaultsConnector)
+        var isLoading = false
+        viewModel.isLoading
+            .subscribe(onNext: { isLoading = $0 })
+            .disposed(by: disposeBag)
+
+        viewModel.logout()
+        XCTAssertTrue(isLoading)
+
+        xAuthClient.deliverHeldRevoke()
+        XCTAssertFalse(isLoading)
+    }
+
+    //画面が先に解放されると応答は届かない。リポジトリは起動中ずっと残るため、
+    //下ろし損ねると、次に開いた画面が回ったままになる
+    func testStopsLoggingOutWhenScreenGoesAwayBeforeTheAnswer() {
+        xAuthClient.hasSession = true
+        xAuthClient.holdsRevoke = true
+        let userDefaultsConnector = StubUserDefaultsConnector()
+        let repository = createRepository(userDefaultsConnector: userDefaultsConnector)
+        var changes: [Bool] = []
+        repository.isLoggingOut
+            .subscribe(onNext: { changes.append($0) })
+            .disposed(by: disposeBag)
+
+        autoreleasepool {
+            createAccountViewModel(authRepository: repository,
+                                   userDefaultsConnector: userDefaultsConnector).logout()
+        }
+
+        XCTAssertEqual(changes, [false, true, false])
+    }
+
     //OS経由で届いた戻り先URLが、進行中の認可まで素通しで届くこと
     func testPassesCallbackUrlToAuthorization() {
         let repository = createRepository()
@@ -206,6 +245,15 @@ class AuthRepositoryTests: XCTestCase {
                               userDefaultsConnector: userDefaultsConnector,
                               xAuthClient: xAuthClient)
     }
+
+    private func createAccountViewModel(authRepository: BaseAuthRepository,
+                                        userDefaultsConnector: BaseUserDefaultsConnector) -> AccountViewModel {
+        let tweetsRepository = TweetsRepository(userDefaultsConnector: userDefaultsConnector,
+                                                xAuthClient: xAuthClient,
+                                                authRepository: authRepository)
+        return AccountViewModel(authRepository: authRepository,
+                                tweetsRepository: tweetsRepository)
+    }
 }
 
 private class StubAuthorizationSheetPresenter: AuthorizationSheetPresenter {
@@ -220,6 +268,8 @@ private class StubXAuthClient: BaseXAuthClient {
     var resumeResult = true
     var executedRequests: [URLRequest] = []
     var resumedUrls: [URL] = []
+    var holdsRevoke = false
+    private var heldRevokeObservers: [AnyObserver<Bool>] = []
 
     func authorize(presenter: AuthorizationSheetPresenter, completion: @escaping ((Bool) -> Void)) {
         hasSession = authorizeResult
@@ -238,7 +288,20 @@ private class StubXAuthClient: BaseXAuthClient {
 
     func revokeSession() -> Observable<Bool> {
         discardSession()
-        return Observable<Bool>.just(revokeResult)
+        guard holdsRevoke else { return Observable<Bool>.just(revokeResult) }
+        return Observable<Bool>.create { [weak self] observer in
+            self?.heldRevokeObservers.append(observer)
+            return Disposables.create()
+        }
+    }
+
+    func deliverHeldRevoke() {
+        let observers = heldRevokeObservers
+        heldRevokeObservers = []
+        observers.forEach {
+            $0.onNext(revokeResult)
+            $0.onCompleted()
+        }
     }
 
     func discardSession() {

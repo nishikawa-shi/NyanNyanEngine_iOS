@@ -14,6 +14,8 @@ protocol BaseTweetsRepository: AnyObject {
     var nyanNyanStatuses: Observable<[NyanNyan]?> { get }
     var postedStatus: Observable<String?> { get }
     var listScrollUpExecuted: Observable<Bool>{ get }
+    var isFetching: Observable<Bool> { get }
+    var isPosting: Observable<Bool> { get }
     //終わったことを知らせる手段を受け取るのは、止めるべき部品を知っているのが
     //画面の側で、model層が画面部品の型を知る理由がないため。
     //求めた側を受け取るのは、待たせてよい長さが、何をきっかけに求められたかで
@@ -44,6 +46,7 @@ class TweetsRepository: BaseTweetsRepository {
     //起動後に取りに行ったかを端末へ残さないのは、残すと起動を跨いで
     //「もう取った」ことになり、開き直した利用者が空の画面を見るため
     private let _hasFetchedSinceLaunch: BehaviorRelay<Bool>
+    private let _isPosting: BehaviorRelay<Bool>
     private let _listScrollUpExecuted: PublishRelay<Bool>
     private let _refreshRequested: PublishRelay<(NyanNyanTimelinePolicy.Requester, Bool, () -> Void)>
     private let _postRequested: PublishRelay<String>
@@ -51,6 +54,8 @@ class TweetsRepository: BaseTweetsRepository {
     let nyanNyanStatuses: Observable<[NyanNyan]?>
     let postedStatus: Observable<String?>
     let listScrollUpExecuted: Observable<Bool>
+    let isFetching: Observable<Bool>
+    let isPosting: Observable<Bool>
 
     //private init にしていないのは、テストが XAuthClient と AuthRepository を差し替えるため
     init(userDefaultsConnector: BaseUserDefaultsConnector = UserDefaultsConnector.shared,
@@ -69,7 +74,11 @@ class TweetsRepository: BaseTweetsRepository {
         self.nyanNyanStatuses = _statuses.asObservable()
 
         self._isFetching = BehaviorRelay<Bool>(value: false)
+        self.isFetching = _isFetching.asObservable()
         self._hasFetchedSinceLaunch = BehaviorRelay<Bool>(value: false)
+
+        self._isPosting = BehaviorRelay<Bool>(value: false)
+        self.isPosting = _isPosting.asObservable()
 
         let _postedStatus = PublishRelay<String?>()
         self.postedStatus = _postedStatus.asObservable()
@@ -129,9 +138,7 @@ class TweetsRepository: BaseTweetsRepository {
                         if let postedText = postedText {
                             self.authRepository.updateNyanNyanAccount(postedText: postedText)
                         }
-                        //Observerの型をラムダ式ではなくStringにしたかったのでここでLoadingStatusRepositoryへの依存が生まれてしまっている。
-                        //モジュール性が若干下がるので、構成を見直した方が良いかもしれない・・・
-                        LoadingStatusRepository.shared.loadingStatusChangedTo.onNext(false)
+                        self._isPosting.accept(false)
                         //失敗をnilで伝えるのは、加算していないポイント額を「獲得した」と
                         //告げるトーストが出て、画面とFirestoreの値が食い違うため
                         return postedText == nil ? nil : nekosanTextBody
@@ -156,6 +163,7 @@ class TweetsRepository: BaseTweetsRepository {
     }
 
     func post(nekogo: String) {
+        self._isPosting.accept(true)
         self._postRequested.accept(nekogo)
     }
 
