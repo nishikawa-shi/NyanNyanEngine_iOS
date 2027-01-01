@@ -8,7 +8,6 @@
 
 
 import Foundation
-import RxSwift
 
 protocol MainViewModelInput: AnyObject {
     func refreshTimeline()
